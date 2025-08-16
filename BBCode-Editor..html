@@ -1,0 +1,483 @@
+<!DOCTYPE html>
+<html>
+	<head>
+		<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+		<title>Editor BBCode</title>
+		<style>
+			#colorPickerOverlay {
+				position: fixed;
+				top: 0;
+				left: 0;
+				width: 100%;
+				height: 100%;
+				background: rgba(0,0,0,0.5);
+				display: flex;
+				justify-content: center;
+				align-items: center;
+				z-index: 1000;
+			}
+			#colorPickerContainer {
+				background: white;
+				padding: 20px;
+				border-radius: 10px;
+				display: flex;
+				flex-direction: column;
+				align-items: center;
+				gap: 10px;
+			}
+			#colorCanvas {
+				width: 300px;
+				height: 200px;
+				cursor: crosshair;
+			}
+			#colorPreview {
+				width: 100px;
+				height: 50px;
+				border: 1px solid black;
+			}
+			#colorHexInput {
+				text-align: center;
+				width: 100px;
+			}
+		</style>
+	</head>
+	<body style="overflow: hidden;">
+		<div id="container">
+			<textarea id="textarea" spellcheck="false"></textarea>
+			<div id="Cpreview"><div id="preview"></div></div>
+			<div id="buttons"></div>
+		</div>
+		<script>
+			var container = document.getElementById("container");
+			var textarea = document.getElementById("textarea");
+			var cpreview = document.getElementById("Cpreview");
+			var preview = document.getElementById("preview");
+			var buttons = document.getElementById("buttons");
+			var buttonsHeight = 60;
+			var lastContent = '';
+			
+			// Lista de etiquetas BBCode válidas para autocompletado
+			const validTags = {
+				'b': true,
+				'i': true,
+				'u': true,
+				'center': true,
+				'right': true,
+				'color': true,
+				'font': true,
+				'url': true,
+				'img': true,
+				'li': true
+			};
+			
+			// Función para validar colores
+			function isValidColor(color) {
+				const tempElement = document.createElement('div');
+				tempElement.style.color = color;
+				return tempElement.style.color !== '';
+			}
+
+			// Función para simplificar colores hexadecimales
+			function simplifyHexColor(hex) {
+				if (hex.length !== 7) return hex;
+				
+				const r = hex.slice(1, 3);
+				const g = hex.slice(3, 5);
+				const b = hex.slice(5, 7);
+				
+				if (r[0] === r[1] && g[0] === g[1] && b[0] === b[1]) {
+					return `#${r[0]}${g[0]}${b[0]}`;
+				}
+				
+				return hex;
+			}
+			
+			function createColorPicker(callback) {
+				const overlay = document.createElement('div');
+				overlay.id = 'colorPickerOverlay';
+				
+				const container = document.createElement('div');
+				container.id = 'colorPickerContainer';
+				
+				const canvas = document.createElement('canvas');
+				canvas.id = 'colorCanvas';
+				canvas.width = 300;
+				canvas.height = 200;
+				
+				const preview = document.createElement('div');
+				preview.id = 'colorPreview';
+				
+				const hexInput = document.createElement('input');
+				hexInput.type = 'text';
+				hexInput.id = 'colorHexInput';
+				hexInput.readOnly = true;
+				hexInput.value = '#FFFFFF';
+				
+				container.appendChild(canvas);
+				container.appendChild(preview);
+				container.appendChild(hexInput);
+				overlay.appendChild(container);
+				document.body.appendChild(overlay);
+				
+				const ctx = canvas.getContext('2d');
+				
+				function drawColorPalette() {
+					const width = canvas.width;
+					const height = canvas.height;
+					
+					for (let x = 0; x < width; x++) {
+						for (let y = 0; y < height; y++) {
+							const hue = (x / width) * 360;
+							const saturation = 100;
+							const lightness = (y / height) * 100;
+							
+							ctx.fillStyle = `hsl(${hue}, ${saturation}%, ${lightness}%)`;
+							ctx.fillRect(x, y, 1, 1);
+						}
+					}
+				}
+				
+				function updatePreview(x, y) {
+					const pixel = ctx.getImageData(x, y, 1, 1).data;
+					const hex = rgbToHex(pixel[0], pixel[1], pixel[2]);
+					
+					preview.style.backgroundColor = hex;
+					hexInput.value = hex;
+				}
+				
+				function rgbToHex(r, g, b) {
+					const toHex = x => x.toString(16).padStart(2, '0');
+					const hexColor = `#${toHex(r)}${toHex(g)}${toHex(b)}`;
+					return simplifyHexColor(hexColor);
+				}
+				
+				drawColorPalette();
+				
+				let isSelecting = false;
+				
+				function handleStart(x, y) {
+					isSelecting = true;
+					updatePreview(x, y);
+				}
+				
+				function handleMove(x, y) {
+					if (isSelecting) {
+						updatePreview(x, y);
+					}
+				}
+				
+				function handleEnd() {
+					if (isSelecting) {
+						const color = hexInput.value;
+						
+						document.body.removeChild(overlay);
+						
+						callback(color);
+						isSelecting = false;
+					}
+				}
+				
+				// Eventos para PC
+				canvas.addEventListener('mousedown', e => {
+					const rect = canvas.getBoundingClientRect();
+					const x = e.clientX - rect.left;
+					const y = e.clientY - rect.top;
+					handleStart(x, y);
+				});
+				
+				canvas.addEventListener('mousemove', e => {
+					const rect = canvas.getBoundingClientRect();
+					const x = e.clientX - rect.left;
+					const y = e.clientY - rect.top;
+					handleMove(x, y);
+				});
+				
+				document.addEventListener('mouseup', handleEnd);
+				
+				// Eventos para móviles
+				canvas.addEventListener('touchstart', e => {
+					const touch = e.touches[0];
+					const rect = canvas.getBoundingClientRect();
+					const x = touch.clientX - rect.left;
+					const y = touch.clientY - rect.top;
+					handleStart(x, y);
+				});
+				
+				canvas.addEventListener('touchmove', e => {
+					e.preventDefault();
+					const touch = e.touches[0];
+					const rect = canvas.getBoundingClientRect();
+					const x = touch.clientX - rect.left;
+					const y = touch.clientY - rect.top;
+					handleMove(x, y);
+				});
+				
+				canvas.addEventListener('touchend', handleEnd);
+			}
+			
+			// Resto del código anterior permanece igual hasta la función insertBBCode
+			window.onresize = function() {
+				textarea.style.height = (innerHeight - buttonsHeight) + "px";
+				preview.style.height = (innerHeight - buttonsHeight) + "px";
+				buttons.style.top = (innerHeight - buttonsHeight) + "px";
+			}
+			
+			window.onload = function() {
+				document.body.style.margin = "0px";
+				container.style.backgroundColor = "#122128";
+				preview.style.backgroundColor = "#122128";
+				preview.style.color = "#C2E2EF";
+				container.style.border = "1px solid black";
+				textarea.style.border = "1px solid black";
+				Cpreview.style.border = "1px solid black";
+				buttons.style.whiteSpace = "nowrap";
+				buttons.style.overflowX = "auto";
+				buttons.style.overflowY = "hidden";
+				buttons.style.height = buttonsHeight + "px";
+				textarea.style.height = (innerHeight - buttonsHeight) + "px";
+				Cpreview.style.height = (innerHeight - buttonsHeight) + "px";
+				textarea.style.width = (innerWidth / 2) + "px";
+				Cpreview.style.width = (innerWidth / 2) - 1 + "px";
+				buttons.style.width = innerWidth - 1 + "px";
+				textarea.style.position = "absolute";
+				Cpreview.style.position = "absolute";
+				buttons.style.position = "absolute";
+				Cpreview.style.left = (innerWidth / 2) + "px";
+				buttons.style.top = (innerHeight - buttonsHeight) + "px";
+				Cpreview.style.overflow = "auto";
+				preview.style.width = innerWidth + "px";
+				preview.style.height = 2104 + "px";
+				preview.style.overflow = "auto";
+				
+				textarea.style.fontFamily = "monospace";
+				textarea.style.fontSize = "10px";
+				textarea.style.padding = "0px";
+				
+				window.onresize();
+				addFormatButtons();
+			}
+
+			function addFormatButtons() {
+				const formatButtons = [
+					{ text: 'B', tag: 'b' },
+					{ text: 'I', tag: 'i' },
+					{ text: 'U', tag: 'u' },
+					{ text: 'Large', tag: 'font=large' },
+					{ text: 'Small', tag: 'font=small' },
+					{ text: 'Center', tag: 'center' },
+					{ text: 'Right', tag: 'right' },
+					{ text: 'BR', tag: 'br' },
+					{ text: 'HR', tag: 'hr' },
+					{ text: 'Color', tag: 'color=' },
+					{ text: 'LI', tag: 'li' },
+					{ text: 'IMG', tag: 'img=' },
+					{ text: 'URL', tag: 'url=' }
+				];
+
+				formatButtons.forEach(btn => {
+					const button = document.createElement('button');
+					button.textContent = btn.text;
+					button.style.width = "60px";
+					button.style.height = "60px";
+					button.onclick = () => {
+						if (btn.tag === 'color=') {
+							createColorPicker(color => {
+								insertBBCode(`color=${color}`);
+							});
+						} else {
+							insertBBCode(btn.tag);
+						}
+					};
+					buttons.appendChild(button);
+				});
+			}
+
+			function insertBBCode(tag) {
+				const start = textarea.selectionStart;
+				const end = textarea.selectionEnd;
+				const text = textarea.value;
+				const selectedText = text.substring(start, end);
+
+				let insertion = '';
+				let cursorOffset = 0;
+				
+				if (tag.includes('=')) {
+					const baseTag = tag.split('=')[0];
+					let value = tag.split('=')[1];
+					
+					if (baseTag === 'color') {
+						if (!value.startsWith('#') && !isValidColor(value)) {
+							return;
+						}
+					} else if (baseTag === 'img') {
+						value = value || prompt('Ingrese el tamaño en píxeles:', '100');
+					} else if (baseTag === 'url') {
+						value = value || prompt('Ingrese la URL:', 'https://');
+					} else if (baseTag === 'font') {
+						value = tag.split('=')[1];
+					}
+					
+					insertion = `[${baseTag}=${value}]${selectedText}[/${baseTag}]`;
+					cursorOffset = baseTag.length + value.length + 3;
+				} else if (tag === 'br' || tag === 'hr') {
+					insertion = `[${tag}]`;
+					cursorOffset = insertion.length;
+				} else {
+					insertion = `[${tag}]${selectedText}[/${tag}]`;
+					cursorOffset = tag.length + 2;
+				}
+
+				textarea.value = text.substring(0, start) + insertion + text.substring(end);
+				
+				if (!selectedText) {
+					textarea.selectionStart = start + cursorOffset;
+					textarea.selectionEnd = start + cursorOffset;
+				}
+				
+				textarea.focus();
+				codeBBCode(textarea.value, preview);
+			}
+
+			// El resto del código permanece igual que en la versión anterior
+			
+			function checkForAutoComplete() {
+				const cursorPos = textarea.selectionStart;
+				const text = textarea.value;
+				const beforeCursor = text.substring(0, cursorPos);
+				const afterCursor = text.substring(cursorPos);
+				const lastOpenBracket = beforeCursor.lastIndexOf('[');
+
+				if (lastOpenBracket === -1) return;
+
+				const currentTag = beforeCursor.substring(lastOpenBracket);
+				
+				if (currentTag.endsWith(']')) {
+					const tagContent = currentTag.slice(1, -1);
+					const baseTag = tagContent.split('=')[0];
+					
+					if (validTags[baseTag] && !afterCursor.trim().startsWith('[/')) {
+						const closingTag = `[/${baseTag}]`;
+						textarea.value = beforeCursor + afterCursor + closingTag;
+						textarea.selectionStart = cursorPos;
+						textarea.selectionEnd = cursorPos;
+					}
+				}
+			}
+
+			function checkForTagDeletion() {
+				const cursorPos = textarea.selectionStart;
+				const text = textarea.value;
+				
+				if (text.length < lastContent.length) {
+					const beforeCursor = text.substring(0, cursorPos);
+					const afterCursor = text.substring(cursorPos);
+					
+					const lastOpenBracket = beforeCursor.lastIndexOf('[');
+					if (lastOpenBracket !== -1) {
+						const tagContent = beforeCursor.substring(lastOpenBracket);
+						
+						if (!tagContent.includes(']')) {
+							const afterCursorTrimmed = afterCursor.trim();
+							const closingTagMatch = afterCursorTrimmed.match(/^\[\/[^\]]+\]/);
+							
+							if (closingTagMatch) {
+								const closingTagIndex = afterCursor.indexOf(closingTagMatch[0]);
+								textarea.value = beforeCursor + afterCursor.substring(0, closingTagIndex) + 
+									afterCursor.substring(closingTagIndex + closingTagMatch[0].length);
+								textarea.selectionStart = cursorPos;
+								textarea.selectionEnd = cursorPos;
+							}
+						}
+					}
+				}
+				
+				lastContent = text;
+			}
+
+			function codeBBCode(value, preview) {
+				// Función de codeBBCode permanece sin cambios
+				let html = value;
+				let isValid = true;
+
+				const openTags = [];
+				const tagRegex = /\[(\/?)(b|i|u|center|right|color|font|url|img|li)(?:=[^\]]*?)?\]/g;
+				let match;
+
+				while ((match = tagRegex.exec(value)) !== null) {
+					const isClosing = match[1] === '/';
+					const tagName = match[2];
+
+					if (!isClosing) {
+						openTags.push(tagName);
+					} else {
+						if (openTags.length === 0 || openTags.pop() !== tagName) {
+							isValid = false;
+							break;
+						}
+					}
+				}
+					if (openTags.length > 0) {
+					isValid = false;
+				}
+
+				if (!isValid) {
+					preview.innerText = value;
+					return;
+				}
+
+				const bbcodeToHtml = {
+					'\\[b\\](.+?)\\[/b\\]': '<strong>$1</strong>',
+					'\\[i\\](.+?)\\[/i\\]': '<em>$1</em>',
+					'\\[u\\](.+?)\\[/u\\]': '<u>$1</u>',
+					'\\[center\\](.+?)\\[/center\\]': '<div style="text-align:center">$1</div>',
+					'\\[right\\](.+?)\\[/right\\]': '<div style="text-align:right">$1</div>',
+					'\\[br\\]': '<br>',
+					'\\[hr\\]': '<hr>',
+					'\\[li\\](.+?)\\[/li\\]': '<li>$1</li>',
+					'\\[color=([^\\]]+)\\](.+?)\\[/color\\]': function(match, color, text) {
+						color = color.trim();
+						if (color.startsWith('#')) {
+							if (!/^#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})$/.test(color)) {
+								return match;
+							}
+						} else if (!isValidColor(color)) {
+							return match;
+						}
+						return `<span style="color:${color}">${text}</span>`;
+					},
+					'\\[font=large\\](.+?)\\[/font\\]': '<span style="font-size:large">$1</span>',
+					'\\[font=small\\](.+?)\\[/font\\]': '<span style="font-size:small">$1</span>',
+					'\\[img=(\\d+)\\](.+?)\\[/img\\]': '<img src="$2" width="$1">',
+					'\\[url=([^\\]]+)\\](.+?)\\[/url\\]': '<a href="$1">$2</a>'
+				};
+
+				for (let bbcode in bbcodeToHtml) {
+					const regex = new RegExp(bbcode, 'g');
+					if (typeof bbcodeToHtml[bbcode] === 'function') {
+						html = html.replace(regex, bbcodeToHtml[bbcode]);
+					} else {
+						html = html.replace(regex, bbcodeToHtml[bbcode]);
+					}
+				}
+
+				html = html.replace(/<li>/g, '<ul><li>');
+				html = html.replace(/<\/li>/g, '</li></ul>');
+				html = html.replace(/<\/ul><ul>/g, '');
+
+				preview.innerHTML = html;
+			}
+			
+			textarea.onkeyup = function(e) {
+				checkForAutoComplete();
+				codeBBCode(textarea.value, preview);
+			}
+			
+			textarea.onkeydown = function(e) {
+				checkForTagDeletion();
+			}
+			
+			// Inicializar el contenido anterior
+			lastContent = textarea.value;
+		</script>
+	</body>
+</html>
